@@ -1,0 +1,657 @@
+package org.lauderdalebaptist.attenders
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
+
+private enum class Screen { Setup, Login, Attendance }
+
+@Composable
+fun AttendersRoot(prefs: Prefs, repository: Repository) {
+    var screen by remember {
+        mutableStateOf(if (prefs.serverAddress.isBlank()) Screen.Setup else Screen.Login)
+    }
+    var helper by remember { mutableStateOf<Helper?>(null) }
+
+    when (screen) {
+        Screen.Setup -> ServerSetupScreen(
+            initial = prefs.serverAddress,
+            onSaved = { address ->
+                prefs.serverAddress = address
+                screen = Screen.Login
+            },
+        )
+        Screen.Login -> LoginScreen(
+            repository = repository,
+            onLoggedIn = {
+                helper = it
+                screen = Screen.Attendance
+            },
+            onChangeServer = { screen = Screen.Setup },
+        )
+        Screen.Attendance -> {
+            val current = helper
+            if (current == null) {
+                screen = Screen.Login
+            } else {
+                AttendanceScreen(
+                    repository = repository,
+                    helper = current,
+                    onChangeServer = { screen = Screen.Setup },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ServerSetupScreen(initial: String, onSaved: (String) -> Unit) {
+    var address by remember { mutableStateOf(initial) }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(32.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text("Computer address", fontSize = 28.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(12.dp))
+        Text("Enter the Windows computer IP address on this Wi-Fi. The app remembers the last address.")
+        Spacer(Modifier.height(16.dp))
+        OutlinedTextField(
+            value = address,
+            onValueChange = { address = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("IP address") },
+            singleLine = true,
+        )
+        Spacer(Modifier.height(16.dp))
+        Button(
+            onClick = { if (address.isNotBlank()) onSaved(address.trim()) },
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text("Save")
+        }
+    }
+}
+
+@Composable
+private fun LoginScreen(
+    repository: Repository,
+    onLoggedIn: (Helper) -> Unit,
+    onChangeServer: () -> Unit,
+) {
+    var helpers by remember { mutableStateOf(repository.state().helpers) }
+    var selected by remember { mutableStateOf(helpers.firstOrNull()) }
+    var password by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(Unit) {
+        helpers = withContext(Dispatchers.IO) { repository.refreshHelpers() }
+        if (selected == null) selected = helpers.firstOrNull()
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(24.dp),
+    ) {
+        Text("Who is marking attendance?", fontSize = 28.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(16.dp))
+        LazyColumn(modifier = Modifier.weight(1f)) {
+            items(helpers, key = { it.id }) { helper ->
+                val chosen = selected?.id == helper.id
+                Text(
+                    text = helper.name,
+                    fontSize = 24.sp,
+                    fontWeight = if (chosen) FontWeight.Bold else FontWeight.Normal,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { selected = helper }
+                        .padding(vertical = 12.dp),
+                )
+            }
+        }
+        OutlinedTextField(
+            value = password,
+            onValueChange = { password = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Password") },
+            visualTransformation = PasswordVisualTransformation(),
+            singleLine = true,
+        )
+        if (error != null) {
+            Spacer(Modifier.height(8.dp))
+            Text(error ?: "", color = MaterialThemeError)
+        }
+        Spacer(Modifier.height(12.dp))
+        Button(
+            enabled = !busy && selected != null,
+            onClick = {
+                val helper = selected ?: return@Button
+                busy = true
+                error = null
+                scope.launch {
+                    try {
+                        val loggedIn = withContext(Dispatchers.IO) {
+                            repository.login(helper.name, password)
+                        }
+                        onLoggedIn(loggedIn)
+                    } catch (ex: Exception) {
+                        error = ex.message ?: "Login failed"
+                    } finally {
+                        busy = false
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text("Log in")
+        }
+        TextButton(onClick = onChangeServer, modifier = Modifier.align(Alignment.End)) {
+            Text("Change computer address")
+        }
+    }
+}
+
+private val MaterialThemeError = androidx.compose.ui.graphics.Color(0xFFB00020)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AttendanceScreen(
+    repository: Repository,
+    helper: Helper,
+    onChangeServer: () -> Unit,
+) {
+    val guess = remember { Guessing.guess() }
+    var state by remember { mutableStateOf(repository.state()) }
+    var churchId by remember { mutableStateOf(guess.churchId) }
+    var serviceId by remember { mutableStateOf(guess.serviceId) }
+    var serviceDate by remember { mutableStateOf(guess.serviceDate) }
+    var showAdd by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<Person?>(null) }
+    var removing by remember { mutableStateOf<Person?>(null) }
+    var closing by remember { mutableStateOf(false) }
+    var closeWarning by remember { mutableStateOf(false) }
+    var closeMessage by remember { mutableStateOf<String?>(null) }
+    var passwordDialog by remember { mutableStateOf(false) }
+    var resetDialog by remember { mutableStateOf(false) }
+    var menuOpen by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    fun reload() {
+        state = repository.state()
+    }
+
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) { repository.syncNow() }
+        reload()
+        while (true) {
+            delay(8000)
+            withContext(Dispatchers.IO) { repository.syncNow() }
+            reload()
+        }
+    }
+
+    val roster = state.people.filter { it.churchId == churchId }
+    val present = remember(state, churchId, serviceId, serviceDate) {
+        val session = state.sessions.firstOrNull {
+            it.churchId == churchId && it.serviceId == serviceId && it.serviceDate == serviceDate
+        }
+        if (session == null) emptySet()
+        else state.marks.filter { it.sessionId == session.id }.map { it.personId }.toSet()
+    }
+    val church = state.churches.firstOrNull { it.id == churchId }
+    val services = state.services.filter { it.churchId == churchId }
+    val service = services.firstOrNull { it.id == serviceId } ?: services.firstOrNull()
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("${helper.name} · ${present.size} present") },
+                actions = {
+                    TextButton(onClick = { menuOpen = true }) { Text("More") }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Change password") },
+                            onClick = {
+                                menuOpen = false
+                                passwordDialog = true
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Reset a helper password") },
+                            onClick = {
+                                menuOpen = false
+                                resetDialog = true
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Computer address") },
+                            onClick = {
+                                menuOpen = false
+                                onChangeServer()
+                            },
+                        )
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .padding(16.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ChoiceMenu(
+                    label = church?.code ?: "Church",
+                    options = state.churches.map { it.id to it.code },
+                    onPick = { id ->
+                        churchId = id
+                        serviceId = state.services.first { it.churchId == id }.id
+                    },
+                )
+                Spacer(Modifier.width(12.dp))
+                ChoiceMenu(
+                    label = service?.name ?: "Service",
+                    options = services.map { it.id to it.name },
+                    onPick = { serviceId = it },
+                )
+                Spacer(Modifier.width(12.dp))
+                OutlinedButton(onClick = {
+                    serviceDate = LocalDate.parse(serviceDate).minusDays(1).toString()
+                }) { Text("Previous day") }
+                Spacer(Modifier.width(8.dp))
+                Text(serviceDate, fontSize = 18.sp)
+                Spacer(Modifier.width(8.dp))
+                OutlinedButton(onClick = {
+                    serviceDate = LocalDate.parse(serviceDate).plusDays(1).toString()
+                }) { Text("Next day") }
+            }
+            Spacer(Modifier.height(12.dp))
+            Row {
+                Button(onClick = { showAdd = true }) { Text("Add person") }
+                Spacer(Modifier.width(12.dp))
+                Button(onClick = {
+                    if (present.size < 3) {
+                        closeMessage = "A service cannot be marked complete with fewer than three people present."
+                    } else if (present.size < 5) {
+                        closeWarning = true
+                    } else {
+                        closing = true
+                    }
+                }) { Text("Close service") }
+            }
+            Spacer(Modifier.height(12.dp))
+            LazyColumn(modifier = Modifier.weight(1f)) {
+                items(roster, key = { it.id }) { person ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                scope.launch {
+                                    withContext(Dispatchers.IO) {
+                                        repository.setPresent(
+                                            churchId,
+                                            serviceId,
+                                            serviceDate,
+                                            person.id,
+                                            person.id !in present,
+                                        )
+                                    }
+                                    reload()
+                                }
+                            }
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(
+                            checked = person.id in present,
+                            onCheckedChange = { checked ->
+                                scope.launch {
+                                    withContext(Dispatchers.IO) {
+                                        repository.setPresent(
+                                            churchId,
+                                            serviceId,
+                                            serviceDate,
+                                            person.id,
+                                            checked,
+                                        )
+                                    }
+                                    reload()
+                                }
+                            },
+                        )
+                        Text(person.displayName(), fontSize = 22.sp, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { editing = person }) { Text("Rename") }
+                        TextButton(onClick = { removing = person }) { Text("Remove") }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showAdd) {
+        PersonDialog(
+            title = "Add person",
+            onDismiss = { showAdd = false },
+            onSave = { first, family, last ->
+                scope.launch {
+                    withContext(Dispatchers.IO) {
+                        repository.addPerson(churchId, first, family, last)
+                    }
+                    reload()
+                    showAdd = false
+                }
+            },
+        )
+    }
+    editing?.let { person ->
+        PersonDialog(
+            title = "Rename person",
+            initialFirst = person.firstName,
+            initialFamily = person.familyName,
+            initialLast = person.lastName.orEmpty(),
+            onDismiss = { editing = null },
+            onSave = { first, family, last ->
+                scope.launch {
+                    withContext(Dispatchers.IO) {
+                        repository.renamePerson(person, first, family, last)
+                    }
+                    reload()
+                    editing = null
+                }
+            },
+        )
+    }
+    removing?.let { person ->
+        AlertDialog(
+            onDismissRequest = { removing = null },
+            title = { Text("Remove ${person.displayName()}?") },
+            text = { Text("This removes the person from this church roster.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        withContext(Dispatchers.IO) { repository.removePerson(person) }
+                        reload()
+                        removing = null
+                    }
+                }) { Text("Remove") }
+            },
+            dismissButton = { TextButton(onClick = { removing = null }) { Text("Cancel") } },
+        )
+    }
+    if (closeWarning) {
+        AlertDialog(
+            onDismissRequest = { closeWarning = false },
+            title = { Text("Attendance may not be complete") },
+            text = { Text("Fewer than five people are marked present. You can go back and keep marking, or finish anyway.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    closeWarning = false
+                    closing = true
+                }) { Text("Finish anyway") }
+            },
+            dismissButton = {
+                TextButton(onClick = { closeWarning = false }) { Text("Keep marking") }
+            },
+        )
+    }
+    if (closing) {
+        LaunchedEffect(closing) {
+            val synced = withContext(Dispatchers.IO) {
+                repository.closeService(churchId, serviceId, serviceDate)
+                repository.syncNow()
+            }
+            reload()
+            closing = false
+            closeMessage = if (synced) {
+                "Service closed."
+            } else {
+                "Cannot connect to the computer. The email cannot be sent yet. The upload will happen when the computer is available again."
+            }
+        }
+    }
+    closeMessage?.let { message ->
+        AlertDialog(
+            onDismissRequest = { closeMessage = null },
+            title = { Text("Service") },
+            text = { Text(message) },
+            confirmButton = { TextButton(onClick = { closeMessage = null }) { Text("OK") } },
+        )
+    }
+    if (passwordDialog) {
+        ChangePasswordDialog(
+            onDismiss = { passwordDialog = false },
+            onSave = { current, newPassword ->
+                repository.changePassword(current, newPassword)
+            },
+        )
+    }
+    if (resetDialog) {
+        ResetPasswordDialog(
+            helpers = state.helpers,
+            onDismiss = { resetDialog = false },
+            onSave = { target, admin, newPassword ->
+                repository.resetPassword(target.id, target.name, admin, newPassword)
+            },
+        )
+    }
+}
+
+@Composable
+private fun ChoiceMenu(label: String, options: List<Pair<String, String>>, onPick: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    OutlinedButton(onClick = { open = true }) { Text(label) }
+    DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        options.forEach { (id, text) ->
+            DropdownMenuItem(
+                text = { Text(text) },
+                onClick = {
+                    open = false
+                    onPick(id)
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun PersonDialog(
+    title: String,
+    initialFirst: String = "",
+    initialFamily: String = "",
+    initialLast: String = "",
+    onDismiss: () -> Unit,
+    onSave: (String, String, String) -> Unit,
+) {
+    var first by remember { mutableStateOf(initialFirst) }
+    var family by remember { mutableStateOf(initialFamily) }
+    var last by remember { mutableStateOf(initialLast) }
+    var error by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                OutlinedTextField(first, { first = it }, label = { Text("First name") }, singleLine = true)
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(family, { family = it }, label = { Text("Family name") }, singleLine = true)
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(last, { last = it }, label = { Text("Last name (optional)") }, singleLine = true)
+                if (error != null) Text(error ?: "", color = MaterialThemeError)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                if (first.isBlank() || family.isBlank()) {
+                    error = "First name and family name are required."
+                } else {
+                    onSave(first, family, last)
+                }
+            }) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun ChangePasswordDialog(
+    onDismiss: () -> Unit,
+    onSave: suspend (String, String) -> Unit,
+) {
+    var current by remember { mutableStateOf("") }
+    var next by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Change password") },
+        text = {
+            Column {
+                OutlinedTextField(
+                    current,
+                    { current = it },
+                    label = { Text("Current password") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    next,
+                    { next = it },
+                    label = { Text("New password") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                )
+                if (error != null) Text(error ?: "", color = MaterialThemeError)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                if (next.length < 4) {
+                    error = "Password must be at least four characters."
+                } else {
+                    scope.launch {
+                        try {
+                            withContext(Dispatchers.IO) { onSave(current, next) }
+                            onDismiss()
+                        } catch (ex: Exception) {
+                            error = ex.message
+                        }
+                    }
+                }
+            }) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun ResetPasswordDialog(
+    helpers: List<Helper>,
+    onDismiss: () -> Unit,
+    onSave: suspend (Helper, String, String) -> Unit,
+) {
+    var selected by remember { mutableStateOf(helpers.firstOrNull()) }
+    var admin by remember { mutableStateOf("") }
+    var next by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Reset a helper password") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                helpers.forEach { helper ->
+                    Text(
+                        helper.name,
+                        fontWeight = if (selected?.id == helper.id) FontWeight.Bold else FontWeight.Normal,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { selected = helper }
+                            .padding(vertical = 6.dp),
+                    )
+                }
+                OutlinedTextField(
+                    admin,
+                    { admin = it },
+                    label = { Text("Admin override password") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    next,
+                    { next = it },
+                    label = { Text("New password") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                )
+                if (error != null) Text(error ?: "", color = MaterialThemeError)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val helper = selected
+                if (helper == null || next.length < 4) {
+                    error = "Choose a helper and enter a new password of at least four characters."
+                } else {
+                    scope.launch {
+                        try {
+                            withContext(Dispatchers.IO) { onSave(helper, admin, next) }
+                            onDismiss()
+                        } catch (ex: Exception) {
+                            error = ex.message
+                        }
+                    }
+                }
+            }) { Text("Reset") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}

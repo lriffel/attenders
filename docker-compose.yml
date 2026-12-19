@@ -1,0 +1,19 @@
+services:
+  attenders:
+    build: ./server
+    container_name: attenders
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_USE_TLS: ${SMTP_USE_TLS:-true}
+      MAIL_FROM: ${MAIL_FROM:-streaming@lauderdalebaptist.org}
+      MAIL_RECIPIENTS: ${MAIL_RECIPIENTS:-lriffel@gmail.com,pastor@lauderdalebaptist.org}
+      ADMIN_OVERRIDE_PASSWORD: ${ADMIN_OVERRIDE_PASSWORD:-}
+    volumes:
+      - ./data:/data
+      - ${BACKUP_HOST_PATH:-./backup}:/backup
