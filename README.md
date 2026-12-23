@@ -7,4 +7,6 @@ Church attendance for FLBC and MBBC.
 
 Setup for the computer and tablet: [docs/setup.md](docs/setup.md)
 
+Load the FLBC and MBBC roster names with `docker compose exec attenders python -m app.cli load-rosters`.
+
 The first-version plan is [docs/attendance-plan.md](docs/attendance-plan.md).

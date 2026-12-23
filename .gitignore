@@ -25,6 +25,11 @@ android/captures/
 *.apk
 !dist/attenders.apk
 
+# Spreadsheets used only to prepare roster seed files
+*.xlsm
+*.xlsx
+*.xls
+
 # OS
 .DS_Store
 Thumbs.db

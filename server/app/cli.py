@@ -6,6 +6,7 @@ import uuid
 from . import config
 from .db import connect, init_db, set_setting
 from .passwords import hash_password
+from .rosters import load_rosters
 from .timeutil import now_iso
 
 
@@ -28,6 +29,11 @@ def main(argv: list[str] | None = None) -> int:
     admin.add_argument(
         "--password",
         help="New admin override password. If omitted, you will be prompted.",
+    )
+
+    sub.add_parser(
+        "load-rosters",
+        help="Add FLBC and MBBC roster names that are not already on each church list",
     )
 
     args = parser.parse_args(argv)
@@ -76,6 +82,15 @@ def main(argv: list[str] | None = None) -> int:
         set_setting(conn, "admin_override_hash", hash_password(password))
         conn.commit()
         print("Admin override password saved in the database.")
+        return 0
+
+    if args.command == "load-rosters":
+        results = load_rosters(conn)
+        for result in results:
+            print(
+                f"{result['church_id'].upper()}: loaded {result['loaded']}, "
+                f"skipped {result['skipped']}"
+            )
         return 0
 
     return 1

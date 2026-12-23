@@ -26,6 +26,14 @@ To change the admin override password later:
 docker compose exec attenders python -m app.cli set-admin-password
 ```
 
+To load the FLBC and MBBC roster names into the running Docker database, from the project folder run:
+
+```bat
+docker compose exec attenders python -m app.cli load-rosters
+```
+
+This works on a new database and on a database that already has attendance. It does not remove recorded attendance. A person already on that church's roster with the same first name, last name, and family name is skipped. Run the command again after `docker compose up -d --build` if the server image was rebuilt.
+
 Helpers are added or removed only in the database:
 
 ```bat

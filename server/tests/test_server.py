@@ -9,9 +9,12 @@ from zoneinfo import ZoneInfo
 
 from app import config
 from app.api import create_app
+from app.cli import main as cli_main
+from app.db import connect, init_db
 from app.guess import guess_church_and_service
 from app.mailer import build_message, format_person
 from app.passwords import hash_password, verify_password
+from app.rosters import family_name_for, load_rosters, load_seed
 
 
 EASTERN = ZoneInfo("America/New_York")
@@ -464,6 +467,116 @@ class ServerTests(unittest.TestCase):
             )
         names = sorted(path.name for path in self.backup_dir.iterdir())
         self.assertEqual(names, ["attenders-backup.db"])
+
+
+class RosterSeedTests(unittest.TestCase):
+    def test_family_name_uses_last_name_or_parentheses(self):
+        self.assertEqual(family_name_for("Mary", "Smith"), "Smith")
+        self.assertEqual(family_name_for("Mary", None), "(Mary)")
+        self.assertEqual(family_name_for("Mary", "  "), "(Mary)")
+
+    def test_seed_files_keep_churches_separate(self):
+        flbc = load_seed("flbc")
+        mbbc = load_seed("mbbc")
+        self.assertEqual(len(flbc), 81)
+        self.assertEqual(len(mbbc), 44)
+        self.assertTrue(any(row["first_name"] == "Brie" for row in flbc))
+        self.assertFalse(any(row["first_name"] == "Brie" for row in mbbc))
+        bahava = next(row for row in flbc if row["first_name"] == "Bahava")
+        self.assertIsNone(bahava["last_name"])
+        self.assertEqual(bahava["family_name"], "(Bahava)")
+        sunshine = next(row for row in mbbc if row["first_name"] == "Sunshine")
+        self.assertEqual(sunshine["family_name"], "(Sunshine)")
+
+
+class RosterLoadTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db_path = Path(self.tmp.name) / "attenders.db"
+        config.DATABASE_PATH = self.db_path
+        config.ADMIN_OVERRIDE_PASSWORD = "override"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def counts(self, conn):
+        return {
+            row["church_id"]: row["n"]
+            for row in conn.execute(
+                """
+                SELECT church_id, COUNT(*) AS n
+                FROM people
+                WHERE removed_at IS NULL
+                GROUP BY church_id
+                """
+            )
+        }
+
+    def test_load_into_new_database(self):
+        conn = connect(self.db_path)
+        init_db(conn)
+        results = {row["church_id"]: row for row in load_rosters(conn)}
+        self.assertEqual(results["flbc"]["loaded"], 81)
+        self.assertEqual(results["mbbc"]["loaded"], 44)
+        self.assertEqual(self.counts(conn), {"flbc": 81, "mbbc": 44})
+        conn.close()
+
+    def test_reload_skips_existing_and_keeps_attendance(self):
+        conn = connect(self.db_path)
+        init_db(conn)
+        helper = conn.execute("SELECT id FROM helpers WHERE name = 'Alice'").fetchone()
+        conn.execute(
+            """
+            INSERT INTO people (id, church_id, first_name, family_name, last_name, created_at)
+            VALUES ('existing-brie', 'flbc', 'Brie', 'Anderson', 'Anderson', '2026-12-01T00:00:00')
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO attendance_sessions (id, church_id, service_id, service_date)
+            VALUES ('session-1', 'flbc', 'flbc-sunday-morning', '2026-12-20')
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO marks (session_id, person_id, helper_id, marked_at)
+            VALUES ('session-1', 'existing-brie', ?, '2026-12-20T11:00:00')
+            """,
+            (helper["id"],),
+        )
+        conn.commit()
+
+        first = {row["church_id"]: row for row in load_rosters(conn)}
+        self.assertEqual(first["flbc"]["loaded"], 80)
+        self.assertEqual(first["flbc"]["skipped"], 1)
+        self.assertEqual(first["mbbc"]["loaded"], 44)
+
+        second = {row["church_id"]: row for row in load_rosters(conn)}
+        self.assertEqual(second["flbc"]["loaded"], 0)
+        self.assertEqual(second["flbc"]["skipped"], 81)
+        self.assertEqual(second["mbbc"]["loaded"], 0)
+        self.assertEqual(second["mbbc"]["skipped"], 44)
+
+        mark = conn.execute(
+            "SELECT person_id FROM marks WHERE session_id = 'session-1'"
+        ).fetchone()
+        self.assertEqual(mark["person_id"], "existing-brie")
+        people = conn.execute("SELECT COUNT(*) FROM people").fetchone()[0]
+        self.assertEqual(people, 125)
+        conn.close()
+
+    def test_cli_load_rosters_on_existing_database(self):
+        conn = connect(self.db_path)
+        init_db(conn)
+        conn.close()
+        self.assertEqual(cli_main(["load-rosters"]), 0)
+        conn = connect(self.db_path)
+        self.assertEqual(self.counts(conn), {"flbc": 81, "mbbc": 44})
+        conn.close()
+        self.assertEqual(cli_main(["load-rosters"]), 0)
+        conn = connect(self.db_path)
+        self.assertEqual(self.counts(conn), {"flbc": 81, "mbbc": 44})
+        conn.close()
 
 
 if __name__ == "__main__":
