@@ -9,6 +9,7 @@ from .db import connect, get_setting, init_db
 from .guess import guess_church_and_service
 from .mailer import send_attendance_email
 from .passwords import hash_password, verify_password
+from .rosters import family_name_for
 from .timeutil import now_iso
 
 
@@ -292,12 +293,19 @@ def require_text(payload: dict, key: str) -> str:
     return value
 
 
+def resolved_family_name(payload: dict, first_name: str, last_name: str | None) -> str:
+    family_name = (payload.get("family_name") or "").strip()
+    if family_name:
+        return family_name
+    return family_name_for(first_name, last_name)
+
+
 def apply_add_person(conn, payload: dict) -> None:
     person_id = require_text(payload, "id")
     church_id = require_text(payload, "church_id")
     first_name = require_text(payload, "first_name")
-    family_name = require_text(payload, "family_name")
     last_name = (payload.get("last_name") or "").strip() or None
+    family_name = resolved_family_name(payload, first_name, last_name)
     church = conn.execute("SELECT id FROM churches WHERE id = ?", (church_id,)).fetchone()
     if church is None:
         raise ValueError("Unknown church")
@@ -316,8 +324,8 @@ def apply_add_person(conn, payload: dict) -> None:
 def apply_rename_person(conn, payload: dict) -> None:
     person_id = require_text(payload, "id")
     first_name = require_text(payload, "first_name")
-    family_name = require_text(payload, "family_name")
     last_name = (payload.get("last_name") or "").strip() or None
+    family_name = resolved_family_name(payload, first_name, last_name)
     person = conn.execute(
         "SELECT id FROM people WHERE id = ? AND removed_at IS NULL",
         (person_id,),

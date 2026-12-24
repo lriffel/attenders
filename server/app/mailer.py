@@ -2,6 +2,7 @@ import smtplib
 from email.message import EmailMessage
 
 from . import config
+from .rosters import family_name_for
 
 
 def smtp_configured() -> bool:
@@ -9,9 +10,13 @@ def smtp_configured() -> bool:
 
 
 def format_person(person: dict) -> str:
-    family = person["family_name"]
-    first = person["first_name"]
+    family = (person.get("family_name") or "").strip()
+    first = (person.get("first_name") or "").strip()
     last = (person.get("last_name") or "").strip()
+    name = f"{first} {last}".strip()
+    default_family = family_name_for(first, last)
+    if family.lower() == default_family.lower():
+        return name
     if last:
         return f"{family}, {first} {last}"
     return f"{family}, {first}"
