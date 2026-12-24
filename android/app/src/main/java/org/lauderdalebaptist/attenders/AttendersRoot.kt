@@ -379,10 +379,10 @@ private fun AttendanceScreen(
         PersonDialog(
             title = "Add person",
             onDismiss = { showAdd = false },
-            onSave = { first, family, last ->
+            onSave = { first, last, group ->
                 scope.launch {
                     withContext(Dispatchers.IO) {
-                        repository.addPerson(churchId, first, family, last)
+                        repository.addPerson(churchId, first, last, group)
                     }
                     reload()
                     showAdd = false
@@ -394,13 +394,13 @@ private fun AttendanceScreen(
         PersonDialog(
             title = "Rename person",
             initialFirst = person.firstName,
-            initialFamily = person.familyName,
             initialLast = person.lastName.orEmpty(),
+            initialGroup = Names.customGroup(person),
             onDismiss = { editing = null },
-            onSave = { first, family, last ->
+            onSave = { first, last, group ->
                 scope.launch {
                     withContext(Dispatchers.IO) {
-                        repository.renamePerson(person, first, family, last)
+                        repository.renamePerson(person, first, last, group)
                     }
                     reload()
                     editing = null
@@ -504,14 +504,15 @@ private fun ChoiceMenu(label: String, options: List<Pair<String, String>>, onPic
 private fun PersonDialog(
     title: String,
     initialFirst: String = "",
-    initialFamily: String = "",
     initialLast: String = "",
+    initialGroup: String = "",
     onDismiss: () -> Unit,
     onSave: (String, String, String) -> Unit,
 ) {
     var first by remember { mutableStateOf(initialFirst) }
-    var family by remember { mutableStateOf(initialFamily) }
     var last by remember { mutableStateOf(initialLast) }
+    var group by remember { mutableStateOf(initialGroup) }
+    var showGroup by remember { mutableStateOf(initialGroup.isNotBlank()) }
     var error by remember { mutableStateOf<String?>(null) }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -520,18 +521,35 @@ private fun PersonDialog(
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(first, { first = it }, label = { Text("First name") }, singleLine = true)
                 Spacer(Modifier.height(8.dp))
-                OutlinedTextField(family, { family = it }, label = { Text("Family name") }, singleLine = true)
-                Spacer(Modifier.height(8.dp))
                 OutlinedTextField(last, { last = it }, label = { Text("Last name (optional)") }, singleLine = true)
+                Spacer(Modifier.height(8.dp))
+                if (showGroup) {
+                    OutlinedTextField(
+                        group,
+                        { group = it },
+                        label = { Text("Group") },
+                        singleLine = true,
+                    )
+                    Text(
+                        "Use a group when people should stay together with different or unknown last names.",
+                        fontSize = 14.sp,
+                    )
+                    TextButton(onClick = {
+                        group = ""
+                        showGroup = false
+                    }) { Text("Use last name instead") }
+                } else {
+                    TextButton(onClick = { showGroup = true }) { Text("Keep with a group") }
+                }
                 if (error != null) Text(error ?: "", color = MaterialThemeError)
             }
         },
         confirmButton = {
             TextButton(onClick = {
-                if (first.isBlank() || family.isBlank()) {
-                    error = "First name and family name are required."
+                if (first.isBlank()) {
+                    error = "First name is required."
                 } else {
-                    onSave(first, family, last)
+                    onSave(first, last, if (showGroup) group else "")
                 }
             }) { Text("Save") }
         },

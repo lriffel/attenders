@@ -95,22 +95,26 @@ class Repository(
         }
     }
 
-    fun addPerson(churchId: String, first: String, family: String, last: String) {
+    fun addPerson(churchId: String, first: String, last: String, group: String) {
+        val firstName = first.trim()
+        val lastName = last.trim()
         val payload = JSONObject()
             .put("id", UUID.randomUUID().toString())
             .put("church_id", churchId)
-            .put("first_name", first.trim())
-            .put("family_name", family.trim())
-            .put("last_name", last.trim())
+            .put("first_name", firstName)
+            .put("family_name", Names.familyNameFor(firstName, lastName, group))
+            .put("last_name", lastName)
         enqueue("add_person", payload)
     }
 
-    fun renamePerson(person: Person, first: String, family: String, last: String) {
+    fun renamePerson(person: Person, first: String, last: String, group: String) {
+        val firstName = first.trim()
+        val lastName = last.trim()
         val payload = JSONObject()
             .put("id", person.id)
-            .put("first_name", first.trim())
-            .put("family_name", family.trim())
-            .put("last_name", last.trim())
+            .put("first_name", firstName)
+            .put("family_name", Names.familyNameFor(firstName, lastName, group))
+            .put("last_name", lastName)
         enqueue("rename_person", payload)
     }
 

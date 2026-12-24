@@ -36,7 +36,11 @@ MBBC (Miami Beach Baptist Church):
 - The app guesses church and service from day and time. The helper can change the guess.
 - The helper sees that church's roster and marks who is present.
 - A new person can be typed in and is added to the roster immediately.
-- First name and family name are required. Last name is optional.
+- First name is required. Last name is optional.
+- Family name is filled from the last name and stays hidden on the tablet. Helpers do not type a family name that matches the last name.
+- A Group field appears only when the helper needs it, for a visitor party or people who should stay together with different or unknown last names.
+- If last name is missing and no group is entered, family name is the first name in parentheses.
+- Existing roster rows whose family name already equals the last name keep working.
 - Roster list is sorted by family name. No search box in the first version.
 - Helpers can rename or remove people on the roster from the tablet.
 - Attendance stays editable after a service. There is no lock.
@@ -74,7 +78,7 @@ MBBC (Miami Beach Baptist Church):
 - Mail host was JustHost, which the user thinks is now 1&1. Exact SMTP settings still need to be confirmed.
 - Email names the church, the service, and the date, then the headcount, then the list of attendees. It does not show who marked each person.
 - The database records which helper first marked each person present. That detail stays in the database only.
-- List order: family name, then first name. Show last name when it is filled in.
+- List order: family name, then first name. Show first name and last name. When a group is set, show the group with the name.
 - A service cannot be marked complete with fewer than three people present.
 - If fewer than five people are marked present, warn that attendance may not be complete. The helper can go back and keep marking, or confirm and finish anyway.
 - Helpers can still edit attendance after marking complete. No corrected email is sent.
