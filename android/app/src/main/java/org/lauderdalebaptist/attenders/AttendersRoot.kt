@@ -382,7 +382,7 @@ private fun AttendanceScreen(
             onSave = { first, family, last ->
                 scope.launch {
                     withContext(Dispatchers.IO) {
-                        repository.addPerson(churchId, first, family, last)
+                        repository.addPerson(churchId, first, family, last, serviceId, serviceDate)
                     }
                     reload()
                     showAdd = false
