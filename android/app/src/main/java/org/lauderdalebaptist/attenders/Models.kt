@@ -27,14 +27,7 @@ data class Person(
     val familyName: String,
     val lastName: String?,
 ) {
-    fun displayName(): String {
-        val last = lastName?.trim().orEmpty()
-        return if (last.isEmpty()) {
-            "$familyName, $firstName"
-        } else {
-            "$familyName, $firstName $last"
-        }
-    }
+    fun displayName(): String = Names.displayName(firstName, lastName, familyName)
 }
 
 data class AttendanceSession(

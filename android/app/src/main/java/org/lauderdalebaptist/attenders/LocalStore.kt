@@ -259,26 +259,30 @@ class LocalStore(context: Context) : SQLiteOpenHelper(context, "attenders-local.
         val db = writableDatabase
         when (op.type) {
             "add_person" -> {
+                val firstName = payload.getString("first_name")
+                val lastName = payload.optionalString("last_name")
                 db.insertWithOnConflict(
                     "people",
                     null,
                     ContentValues().apply {
                         put("id", payload.getString("id"))
                         put("church_id", payload.getString("church_id"))
-                        put("first_name", payload.getString("first_name"))
-                        put("family_name", payload.getString("family_name"))
-                        put("last_name", payload.optionalString("last_name"))
+                        put("first_name", firstName)
+                        put("family_name", localFamilyName(payload, firstName, lastName))
+                        put("last_name", lastName)
                     },
                     SQLiteDatabase.CONFLICT_REPLACE,
                 )
             }
             "rename_person" -> {
+                val firstName = payload.getString("first_name")
+                val lastName = payload.optionalString("last_name")
                 db.update(
                     "people",
                     ContentValues().apply {
-                        put("first_name", payload.getString("first_name"))
-                        put("family_name", payload.getString("family_name"))
-                        put("last_name", payload.optionalString("last_name"))
+                        put("first_name", firstName)
+                        put("family_name", localFamilyName(payload, firstName, lastName))
+                        put("last_name", lastName)
                     },
                     "id = ?",
                     arrayOf(payload.getString("id")),
@@ -488,6 +492,12 @@ class LocalStore(context: Context) : SQLiteOpenHelper(context, "attenders-local.
         }
         return rows
     }
+}
+
+private fun localFamilyName(payload: JSONObject, firstName: String, lastName: String?): String {
+    val family = payload.optionalString("family_name")
+    if (!family.isNullOrBlank()) return family
+    return Names.familyNameFor(firstName, lastName)
 }
 
 private fun JSONArray.forEachObject(block: (JSONObject) -> Unit) {

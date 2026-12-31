@@ -68,6 +68,20 @@ class MailFormatTests(unittest.TestCase):
             "Ng, Ann Lee",
         )
 
+    def test_default_family_name_is_not_repeated(self):
+        self.assertEqual(
+            format_person(
+                {"family_name": "Lee", "first_name": "Ann", "last_name": "Lee"}
+            ),
+            "Ann Lee",
+        )
+        self.assertEqual(
+            format_person(
+                {"family_name": "(Ann)", "first_name": "Ann", "last_name": ""}
+            ),
+            "Ann",
+        )
+
     def test_message_omits_marker(self):
         message = build_message(
             "Fort Lauderdale Baptist Church",
@@ -399,6 +413,91 @@ class ServerTests(unittest.TestCase):
             },
         )
         self.assertEqual(removed.get_json()["state"]["people"], [])
+
+    def test_family_name_defaults_from_last_name_or_parentheses(self):
+        token = self.login("Alice")
+        added = self.client.post(
+            "/api/sync",
+            headers=self.auth(token),
+            json={
+                "operations": [
+                    {
+                        "id": "add-default-last",
+                        "type": "add_person",
+                        "payload": {
+                            "id": "person-lee",
+                            "church_id": "flbc",
+                            "first_name": "Ann",
+                            "last_name": "Lee",
+                        },
+                    },
+                    {
+                        "id": "add-default-missing-last",
+                        "type": "add_person",
+                        "payload": {
+                            "id": "person-bahava",
+                            "church_id": "flbc",
+                            "first_name": "Bahava",
+                            "last_name": "",
+                        },
+                    },
+                    {
+                        "id": "add-group",
+                        "type": "add_person",
+                        "payload": {
+                            "id": "person-visitor",
+                            "church_id": "flbc",
+                            "first_name": "Kim",
+                            "family_name": "Visitors",
+                            "last_name": "Ng",
+                        },
+                    },
+                    {
+                        "id": "add-existing-match",
+                        "type": "add_person",
+                        "payload": {
+                            "id": "person-anderson",
+                            "church_id": "flbc",
+                            "first_name": "Brie",
+                            "family_name": "Anderson",
+                            "last_name": "Anderson",
+                        },
+                    },
+                ]
+            },
+        )
+        self.assertTrue(all(item["ok"] for item in added.get_json()["results"]))
+        people = {row["id"]: row for row in added.get_json()["state"]["people"]}
+        self.assertEqual(people["person-lee"]["family_name"], "Lee")
+        self.assertEqual(people["person-bahava"]["family_name"], "(Bahava)")
+        self.assertEqual(people["person-visitor"]["family_name"], "Visitors")
+        self.assertEqual(people["person-anderson"]["family_name"], "Anderson")
+        self.assertEqual(people["person-anderson"]["last_name"], "Anderson")
+
+        renamed = self.client.post(
+            "/api/sync",
+            headers=self.auth(token),
+            json={
+                "operations": [
+                    {
+                        "id": "rename-default-last",
+                        "type": "rename_person",
+                        "payload": {
+                            "id": "person-lee",
+                            "first_name": "Ann",
+                            "last_name": "Young",
+                        },
+                    }
+                ]
+            },
+        )
+        person = next(
+            row
+            for row in renamed.get_json()["state"]["people"]
+            if row["id"] == "person-lee"
+        )
+        self.assertEqual(person["last_name"], "Young")
+        self.assertEqual(person["family_name"], "Young")
 
     def test_duplicate_operation_is_idempotent(self):
         token = self.login("Luke")
