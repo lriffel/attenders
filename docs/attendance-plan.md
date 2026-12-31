@@ -36,6 +36,7 @@ MBBC (Miami Beach Baptist Church):
 - The app guesses church and service from day and time. The helper can change the guess.
 - The helper sees that church's roster and marks who is present.
 - A new person can be typed in and is added to the roster immediately.
+- A person added during a service is marked present for that service.
 - First name is required. Last name is optional.
 - Family name is filled from the last name and stays hidden on the tablet. Helpers do not type a family name that matches the last name.
 - A Group field appears only when the helper needs it, for a visitor party or people who should stay together with different or unknown last names.

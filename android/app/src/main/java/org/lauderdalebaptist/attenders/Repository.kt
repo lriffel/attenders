@@ -95,16 +95,33 @@ class Repository(
         }
     }
 
-    fun addPerson(churchId: String, first: String, last: String, group: String) {
+    fun addPerson(
+        churchId: String,
+        first: String,
+        last: String,
+        group: String,
+        serviceId: String,
+        serviceDate: String,
+    ) {
         val firstName = first.trim()
         val lastName = last.trim()
-        val payload = JSONObject()
-            .put("id", UUID.randomUUID().toString())
+        val personId = UUID.randomUUID().toString()
+        val addPayload = JSONObject()
+            .put("id", personId)
             .put("church_id", churchId)
             .put("first_name", firstName)
             .put("family_name", Names.familyNameFor(firstName, lastName, group))
             .put("last_name", lastName)
-        enqueue("add_person", payload)
+        val markPayload = JSONObject()
+            .put("church_id", churchId)
+            .put("service_id", serviceId)
+            .put("service_date", serviceDate)
+            .put("person_id", personId)
+            .put("helper_id", helper?.id ?: "")
+            .put("marked_at", Instant.now().toString())
+        store.enqueue(QueuedOp(UUID.randomUUID().toString(), "add_person", addPayload.toString()))
+        store.enqueue(QueuedOp(UUID.randomUUID().toString(), "mark", markPayload.toString()))
+        syncNow()
     }
 
     fun renamePerson(person: Person, first: String, last: String, group: String) {

@@ -227,7 +227,7 @@ class LocalStore(context: Context) : SQLiteOpenHelper(context, "attenders-local.
     fun queuedOps(): List<QueuedOp> {
         val ops = mutableListOf<QueuedOp>()
         readableDatabase.rawQuery(
-            "SELECT id, type, payload FROM queue ORDER BY created_at, id",
+            "SELECT id, type, payload FROM queue ORDER BY created_at, rowid",
             null,
         ).use { cursor ->
             while (cursor.moveToNext()) {
