@@ -296,7 +296,27 @@ private fun AttendanceScreen(
                 .padding(padding)
                 .padding(16.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                orderedServices(services).forEach { item ->
+                    val selected = item.id == (service?.id ?: serviceId)
+                    val label = serviceButtonLabel(item.name)
+                    if (selected) {
+                        Button(onClick = { serviceId = item.id }) { Text(label) }
+                    } else {
+                        OutlinedButton(onClick = { serviceId = item.id }) { Text(label) }
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 ChoiceMenu(
                     label = church?.code ?: "Church",
                     options = state.churches.map { it.id to it.code },
@@ -306,18 +326,6 @@ private fun AttendanceScreen(
                     },
                 )
                 Spacer(Modifier.width(12.dp))
-                ChoiceMenu(
-                    label = service?.name ?: "Service",
-                    options = services.map { it.id to it.name },
-                    onPick = { serviceId = it },
-                )
-            }
-            Spacer(Modifier.height(12.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
                 OutlinedButton(onClick = {
                     serviceDate = LocalDate.parse(serviceDate).minusDays(1).toString()
                 }) { Text("Previous day") }
@@ -327,20 +335,6 @@ private fun AttendanceScreen(
                 OutlinedButton(onClick = {
                     serviceDate = LocalDate.parse(serviceDate).plusDays(1).toString()
                 }) { Text("Next day") }
-            }
-            Spacer(Modifier.height(12.dp))
-            Row {
-                Button(onClick = { showAdd = true }) { Text("Add person") }
-                Spacer(Modifier.width(12.dp))
-                Button(onClick = {
-                    if (present.size < 3) {
-                        closeMessage = "A service cannot be marked complete with fewer than three people present."
-                    } else if (present.size < 5) {
-                        closeWarning = true
-                    } else {
-                        closing = true
-                    }
-                }) { Text("Send Service Report") }
             }
             Spacer(Modifier.height(12.dp))
             Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -368,29 +362,49 @@ private fun AttendanceScreen(
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                 )
                 Spacer(Modifier.width(12.dp))
-                LastNameColumn(
-                    groups = lastNameColumns.second,
-                    present = present,
-                    personMenuId = personMenuId,
-                    onPersonMenuId = { personMenuId = it },
-                    onToggle = { person, checked ->
-                        scope.launch {
-                            withContext(Dispatchers.IO) {
-                                repository.setPresent(
-                                    churchId,
-                                    serviceId,
-                                    serviceDate,
-                                    person.id,
-                                    checked,
-                                )
+                Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    LastNameColumn(
+                        groups = lastNameColumns.second,
+                        present = present,
+                        personMenuId = personMenuId,
+                        onPersonMenuId = { personMenuId = it },
+                        onToggle = { person, checked ->
+                            scope.launch {
+                                withContext(Dispatchers.IO) {
+                                    repository.setPresent(
+                                        churchId,
+                                        serviceId,
+                                        serviceDate,
+                                        person.id,
+                                        checked,
+                                    )
+                                }
+                                reload()
                             }
-                            reload()
-                        }
-                    },
-                    onRename = { editing = it },
-                    onRemove = { removing = it },
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                )
+                        },
+                        onRename = { editing = it },
+                        onRemove = { removing = it },
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Button(
+                        onClick = { showAdd = true },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Add person") }
+                    Spacer(Modifier.height(8.dp))
+                    Button(
+                        onClick = {
+                            if (present.size < 3) {
+                                closeMessage = "A service cannot be marked complete with fewer than three people present."
+                            } else if (present.size < 5) {
+                                closeWarning = true
+                            } else {
+                                closing = true
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Send Service Report") }
+                }
             }
         }
     }
@@ -502,6 +516,32 @@ private fun AttendanceScreen(
     }
 }
 
+private val SERVICE_ABBREVIATIONS = listOf(
+    "Sunday School" to "SS",
+    "Sunday Morning" to "SM",
+    "Sunday Evening" to "SE",
+    "Wednesday Evening" to "WE",
+    "Thursday Evening" to "RT",
+)
+
+private fun serviceButtonLabel(name: String): String {
+    return SERVICE_ABBREVIATIONS.firstOrNull { it.first.equals(name, ignoreCase = true) }?.second ?: name
+}
+
+private fun orderedServices(services: List<ChurchService>): List<ChurchService> {
+    val remaining = services.toMutableList()
+    val ordered = mutableListOf<ChurchService>()
+    SERVICE_ABBREVIATIONS.forEach { (name, _) ->
+        val match = remaining.firstOrNull { it.name.equals(name, ignoreCase = true) }
+        if (match != null) {
+            ordered.add(match)
+            remaining.remove(match)
+        }
+    }
+    ordered.addAll(remaining.sortedBy { it.sortOrder })
+    return ordered
+}
+
 @Composable
 private fun ChoiceMenu(label: String, options: List<Pair<String, String>>, onPick: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
@@ -549,18 +589,6 @@ private fun LastNameColumn(
                         .padding(vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clickable { onToggle(person, person.id !in present) },
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Checkbox(
-                            checked = person.id in present,
-                            onCheckedChange = { checked -> onToggle(person, checked) },
-                        )
-                        Text(person.firstName, fontSize = 22.sp, modifier = Modifier.weight(1f))
-                    }
                     Box {
                         IconButton(onClick = { onPersonMenuId(person.id) }) {
                             Icon(Icons.Filled.MoreVert, contentDescription = "More")
@@ -584,6 +612,18 @@ private fun LastNameColumn(
                                 },
                             )
                         }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { onToggle(person, person.id !in present) },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(
+                            checked = person.id in present,
+                            onCheckedChange = { checked -> onToggle(person, checked) },
+                        )
+                        Text(person.firstName, fontSize = 22.sp, modifier = Modifier.weight(1f))
                     }
                 }
             }
