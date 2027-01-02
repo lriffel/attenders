@@ -301,7 +301,13 @@ private fun AttendanceScreen(
                     options = services.map { it.id to it.name },
                     onPick = { serviceId = it },
                 )
-                Spacer(Modifier.width(12.dp))
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 OutlinedButton(onClick = {
                     serviceDate = LocalDate.parse(serviceDate).minusDays(1).toString()
                 }) { Text("Previous day") }
