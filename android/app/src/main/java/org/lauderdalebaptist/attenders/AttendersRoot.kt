@@ -51,13 +51,17 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
-private enum class Screen { Setup, Login, Attendance }
+private enum class Screen { Setup, ChurchSetup, Login, Attendance }
+
+private fun startScreen(prefs: Prefs): Screen = when {
+    prefs.serverAddress.isBlank() -> Screen.Setup
+    prefs.churchId.isBlank() -> Screen.ChurchSetup
+    else -> Screen.Login
+}
 
 @Composable
 fun AttendersRoot(prefs: Prefs, repository: Repository) {
-    var screen by remember {
-        mutableStateOf(if (prefs.serverAddress.isBlank()) Screen.Setup else Screen.Login)
-    }
+    var screen by remember { mutableStateOf(startScreen(prefs)) }
     var helper by remember { mutableStateOf<Helper?>(null) }
 
     when (screen) {
@@ -65,6 +69,14 @@ fun AttendersRoot(prefs: Prefs, repository: Repository) {
             initial = prefs.serverAddress,
             onSaved = { address ->
                 prefs.serverAddress = address
+                screen = startScreen(prefs)
+            },
+        )
+        Screen.ChurchSetup -> ChurchSetupScreen(
+            churches = repository.state().churches,
+            selectedId = prefs.churchId,
+            onSaved = { churchId ->
+                prefs.churchId = churchId
                 screen = Screen.Login
             },
         )
@@ -75,15 +87,19 @@ fun AttendersRoot(prefs: Prefs, repository: Repository) {
                 screen = Screen.Attendance
             },
             onChangeServer = { screen = Screen.Setup },
+            onChangeChurch = { screen = Screen.ChurchSetup },
         )
         Screen.Attendance -> {
             val current = helper
             if (current == null) {
                 screen = Screen.Login
+            } else if (prefs.churchId.isBlank()) {
+                screen = Screen.ChurchSetup
             } else {
                 AttendanceScreen(
                     repository = repository,
                     helper = current,
+                    churchId = prefs.churchId,
                     onChangeServer = { screen = Screen.Setup },
                 )
             }
@@ -122,10 +138,51 @@ private fun ServerSetupScreen(initial: String, onSaved: (String) -> Unit) {
 }
 
 @Composable
+private fun ChurchSetupScreen(
+    churches: List<Church>,
+    selectedId: String,
+    onSaved: (String) -> Unit,
+) {
+    var selected by remember { mutableStateOf(selectedId.ifBlank { churches.firstOrNull()?.id.orEmpty() }) }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(32.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text("Which church?", fontSize = 28.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(12.dp))
+        Text("The app remembers this church the same way it remembers the computer address.")
+        Spacer(Modifier.height(16.dp))
+        churches.forEach { church ->
+            val chosen = selected == church.id
+            Text(
+                text = church.code,
+                fontSize = 24.sp,
+                fontWeight = if (chosen) FontWeight.Bold else FontWeight.Normal,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { selected = church.id }
+                    .padding(vertical = 12.dp),
+            )
+        }
+        Spacer(Modifier.height(16.dp))
+        Button(
+            onClick = { if (selected.isNotBlank()) onSaved(selected) },
+            modifier = Modifier.fillMaxWidth(),
+            enabled = selected.isNotBlank(),
+        ) {
+            Text("Save")
+        }
+    }
+}
+
+@Composable
 private fun LoginScreen(
     repository: Repository,
     onLoggedIn: (Helper) -> Unit,
     onChangeServer: () -> Unit,
+    onChangeChurch: () -> Unit,
 ) {
     var helpers by remember { mutableStateOf(repository.state().helpers) }
     var selected by remember { mutableStateOf(helpers.firstOrNull()) }
@@ -196,8 +253,12 @@ private fun LoginScreen(
         ) {
             Text("Log in")
         }
-        TextButton(onClick = onChangeServer, modifier = Modifier.align(Alignment.End)) {
-            Text("Change computer address")
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+        ) {
+            TextButton(onClick = onChangeChurch) { Text("Change Church") }
+            TextButton(onClick = onChangeServer) { Text("Change computer address") }
         }
     }
 }
@@ -209,11 +270,11 @@ private val MaterialThemeError = androidx.compose.ui.graphics.Color(0xFFB00020)
 private fun AttendanceScreen(
     repository: Repository,
     helper: Helper,
+    churchId: String,
     onChangeServer: () -> Unit,
 ) {
-    val guess = remember { Guessing.guess() }
+    val guess = remember(churchId) { Guessing.guessForChurch(churchId) }
     var state by remember { mutableStateOf(repository.state()) }
-    var churchId by remember { mutableStateOf(guess.churchId) }
     var serviceId by remember { mutableStateOf(guess.serviceId) }
     var serviceDate by remember { mutableStateOf(guess.serviceDate) }
     var showAdd by remember { mutableStateOf(false) }
@@ -253,7 +314,6 @@ private fun AttendanceScreen(
         if (session == null) emptySet()
         else state.marks.filter { it.sessionId == session.id }.map { it.personId }.toSet()
     }
-    val church = state.churches.firstOrNull { it.id == churchId }
     val services = state.services.filter { it.churchId == churchId }
     val service = services.firstOrNull { it.id == serviceId } ?: services.firstOrNull()
 
@@ -317,15 +377,6 @@ private fun AttendanceScreen(
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                ChoiceMenu(
-                    label = church?.code ?: "Church",
-                    options = state.churches.map { it.id to it.code },
-                    onPick = { id ->
-                        churchId = id
-                        serviceId = state.services.first { it.churchId == id }.id
-                    },
-                )
-                Spacer(Modifier.width(12.dp))
                 OutlinedButton(onClick = {
                     serviceDate = LocalDate.parse(serviceDate).minusDays(1).toString()
                 }) { Text("Previous day") }
@@ -517,11 +568,12 @@ private fun AttendanceScreen(
 }
 
 private val SERVICE_ABBREVIATIONS = listOf(
+    "Sunday Afternoon" to "SA",
     "Sunday School" to "SS",
     "Sunday Morning" to "SM",
     "Sunday Evening" to "SE",
     "Wednesday Evening" to "WE",
-    "Thursday Evening" to "RT",
+    "Thursday Evening" to "RE",
 )
 
 private fun serviceButtonLabel(name: String): String {
@@ -540,23 +592,6 @@ private fun orderedServices(services: List<ChurchService>): List<ChurchService> 
     }
     ordered.addAll(remaining.sortedBy { it.sortOrder })
     return ordered
-}
-
-@Composable
-private fun ChoiceMenu(label: String, options: List<Pair<String, String>>, onPick: (String) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    OutlinedButton(onClick = { open = true }) { Text(label) }
-    DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-        options.forEach { (id, text) ->
-            DropdownMenuItem(
-                text = { Text(text) },
-                onClick = {
-                    open = false
-                    onPick(id)
-                },
-            )
-        }
-    }
 }
 
 @Composable

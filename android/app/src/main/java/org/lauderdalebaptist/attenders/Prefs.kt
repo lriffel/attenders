@@ -11,6 +11,12 @@ class Prefs(context: Context) {
             prefs.edit().putString("server_address", value.trim()).apply()
         }
 
+    var churchId: String
+        get() = prefs.getString("church_id", "") ?: ""
+        set(value) {
+            prefs.edit().putString("church_id", value.trim()).apply()
+        }
+
     fun saveVerifier(helperName: String, saltHex: String, hashHex: String) {
         prefs.edit()
             .putString("verifier_salt_$helperName", saltHex)
