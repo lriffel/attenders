@@ -7,7 +7,7 @@ import android.database.sqlite.SQLiteOpenHelper
 import org.json.JSONArray
 import org.json.JSONObject
 
-class LocalStore(context: Context) : SQLiteOpenHelper(context, "attenders-local.db", null, 1) {
+class LocalStore(context: Context) : SQLiteOpenHelper(context, "attenders-local.db", null, 2) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             """
@@ -44,7 +44,6 @@ class LocalStore(context: Context) : SQLiteOpenHelper(context, "attenders-local.
               id TEXT PRIMARY KEY,
               church_id TEXT NOT NULL,
               first_name TEXT NOT NULL,
-              family_name TEXT NOT NULL,
               last_name TEXT
             )
             """.trimIndent()
@@ -84,7 +83,28 @@ class LocalStore(context: Context) : SQLiteOpenHelper(context, "attenders-local.
         seedCatalog(db)
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) {
+            db.execSQL(
+                """
+                CREATE TABLE people_without_family (
+                  id TEXT PRIMARY KEY,
+                  church_id TEXT NOT NULL,
+                  first_name TEXT NOT NULL,
+                  last_name TEXT
+                )
+                """.trimIndent()
+            )
+            db.execSQL(
+                """
+                INSERT INTO people_without_family (id, church_id, first_name, last_name)
+                SELECT id, church_id, first_name, last_name FROM people
+                """.trimIndent()
+            )
+            db.execSQL("DROP TABLE people")
+            db.execSQL("ALTER TABLE people_without_family RENAME TO people")
+        }
+    }
 
     private fun seedCatalog(db: SQLiteDatabase) {
         val churches = listOf(
@@ -176,7 +196,6 @@ class LocalStore(context: Context) : SQLiteOpenHelper(context, "attenders-local.
                     put("id", row.getString("id"))
                     put("church_id", row.getString("church_id"))
                     put("first_name", row.getString("first_name"))
-                    put("family_name", row.getString("family_name"))
                     put("last_name", row.optionalString("last_name"))
                 })
             }
@@ -268,7 +287,6 @@ class LocalStore(context: Context) : SQLiteOpenHelper(context, "attenders-local.
                         put("id", payload.getString("id"))
                         put("church_id", payload.getString("church_id"))
                         put("first_name", firstName)
-                        put("family_name", localFamilyName(payload, firstName, lastName))
                         put("last_name", lastName)
                     },
                     SQLiteDatabase.CONFLICT_REPLACE,
@@ -281,7 +299,6 @@ class LocalStore(context: Context) : SQLiteOpenHelper(context, "attenders-local.
                     "people",
                     ContentValues().apply {
                         put("first_name", firstName)
-                        put("family_name", localFamilyName(payload, firstName, lastName))
                         put("last_name", lastName)
                     },
                     "id = ?",
@@ -434,9 +451,9 @@ class LocalStore(context: Context) : SQLiteOpenHelper(context, "attenders-local.
         val rows = mutableListOf<Person>()
         db.rawQuery(
             """
-            SELECT id, church_id, first_name, family_name, last_name
+            SELECT id, church_id, first_name, last_name
             FROM people
-            ORDER BY family_name COLLATE NOCASE, first_name COLLATE NOCASE
+            ORDER BY last_name COLLATE NOCASE, first_name COLLATE NOCASE
             """.trimIndent(),
             null,
         ).use { cursor ->
@@ -447,7 +464,6 @@ class LocalStore(context: Context) : SQLiteOpenHelper(context, "attenders-local.
                         cursor.getString(1),
                         cursor.getString(2),
                         cursor.getString(3),
-                        cursor.getString(4),
                     )
                 )
             }
@@ -492,12 +508,6 @@ class LocalStore(context: Context) : SQLiteOpenHelper(context, "attenders-local.
         }
         return rows
     }
-}
-
-private fun localFamilyName(payload: JSONObject, firstName: String, lastName: String?): String {
-    val family = payload.optionalString("family_name")
-    if (!family.isNullOrBlank()) return family
-    return Names.familyNameFor(firstName, lastName)
 }
 
 private fun JSONArray.forEachObject(block: (JSONObject) -> Unit) {

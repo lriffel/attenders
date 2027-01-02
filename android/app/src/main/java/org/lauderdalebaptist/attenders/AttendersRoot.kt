@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -14,12 +16,16 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -219,6 +225,7 @@ private fun AttendanceScreen(
     var passwordDialog by remember { mutableStateOf(false) }
     var resetDialog by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
+    var personMenuId by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
     fun reload() {
@@ -236,6 +243,9 @@ private fun AttendanceScreen(
     }
 
     val roster = state.people.filter { it.churchId == churchId }
+    val lastNameColumns = remember(roster) {
+        Names.splitIntoColumns(Names.groupedByLastName(roster))
+    }
     val present = remember(state, churchId, serviceId, serviceDate) {
         val session = state.sessions.firstOrNull {
             it.churchId == churchId && it.serviceId == serviceId && it.serviceDate == serviceDate
@@ -333,50 +343,54 @@ private fun AttendanceScreen(
                 }) { Text("Send Service Report") }
             }
             Spacer(Modifier.height(12.dp))
-            LazyColumn(modifier = Modifier.weight(1f)) {
-                items(roster, key = { it.id }) { person ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                scope.launch {
-                                    withContext(Dispatchers.IO) {
-                                        repository.setPresent(
-                                            churchId,
-                                            serviceId,
-                                            serviceDate,
-                                            person.id,
-                                            person.id !in present,
-                                        )
-                                    }
-                                    reload()
-                                }
+            Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                LastNameColumn(
+                    groups = lastNameColumns.first,
+                    present = present,
+                    personMenuId = personMenuId,
+                    onPersonMenuId = { personMenuId = it },
+                    onToggle = { person, checked ->
+                        scope.launch {
+                            withContext(Dispatchers.IO) {
+                                repository.setPresent(
+                                    churchId,
+                                    serviceId,
+                                    serviceDate,
+                                    person.id,
+                                    checked,
+                                )
                             }
-                            .padding(vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Checkbox(
-                            checked = person.id in present,
-                            onCheckedChange = { checked ->
-                                scope.launch {
-                                    withContext(Dispatchers.IO) {
-                                        repository.setPresent(
-                                            churchId,
-                                            serviceId,
-                                            serviceDate,
-                                            person.id,
-                                            checked,
-                                        )
-                                    }
-                                    reload()
-                                }
-                            },
-                        )
-                        Text(person.displayName(), fontSize = 22.sp, modifier = Modifier.weight(1f))
-                        TextButton(onClick = { editing = person }) { Text("Rename") }
-                        TextButton(onClick = { removing = person }) { Text("Remove") }
-                    }
-                }
+                            reload()
+                        }
+                    },
+                    onRename = { editing = it },
+                    onRemove = { removing = it },
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                )
+                Spacer(Modifier.width(12.dp))
+                LastNameColumn(
+                    groups = lastNameColumns.second,
+                    present = present,
+                    personMenuId = personMenuId,
+                    onPersonMenuId = { personMenuId = it },
+                    onToggle = { person, checked ->
+                        scope.launch {
+                            withContext(Dispatchers.IO) {
+                                repository.setPresent(
+                                    churchId,
+                                    serviceId,
+                                    serviceDate,
+                                    person.id,
+                                    checked,
+                                )
+                            }
+                            reload()
+                        }
+                    },
+                    onRename = { editing = it },
+                    onRemove = { removing = it },
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                )
             }
         }
     }
@@ -385,10 +399,10 @@ private fun AttendanceScreen(
         PersonDialog(
             title = "Add person",
             onDismiss = { showAdd = false },
-            onSave = { first, last, group ->
+            onSave = { first, last ->
                 scope.launch {
                     withContext(Dispatchers.IO) {
-                        repository.addPerson(churchId, first, last, group, serviceId, serviceDate)
+                        repository.addPerson(churchId, first, last, serviceId, serviceDate)
                     }
                     reload()
                     showAdd = false
@@ -401,12 +415,11 @@ private fun AttendanceScreen(
             title = "Rename person",
             initialFirst = person.firstName,
             initialLast = person.lastName.orEmpty(),
-            initialGroup = Names.customGroup(person),
             onDismiss = { editing = null },
-            onSave = { first, last, group ->
+            onSave = { first, last ->
                 scope.launch {
                     withContext(Dispatchers.IO) {
-                        repository.renamePerson(person, first, last, group)
+                        repository.renamePerson(person, first, last)
                     }
                     reload()
                     editing = null
@@ -507,18 +520,87 @@ private fun ChoiceMenu(label: String, options: List<Pair<String, String>>, onPic
 }
 
 @Composable
+private fun LastNameColumn(
+    groups: List<LastNameGroup>,
+    present: Set<String>,
+    personMenuId: String?,
+    onPersonMenuId: (String?) -> Unit,
+    onToggle: (Person, Boolean) -> Unit,
+    onRename: (Person) -> Unit,
+    onRemove: (Person) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    LazyColumn(modifier = modifier) {
+        groups.forEach { group ->
+            item(key = "heading-${group.heading}") {
+                Text(
+                    text = group.heading,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp, bottom = 4.dp),
+                )
+            }
+            items(group.people, key = { it.id }) { person ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { onToggle(person, person.id !in present) },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(
+                            checked = person.id in present,
+                            onCheckedChange = { checked -> onToggle(person, checked) },
+                        )
+                        Text(person.firstName, fontSize = 22.sp, modifier = Modifier.weight(1f))
+                    }
+                    Box {
+                        IconButton(onClick = { onPersonMenuId(person.id) }) {
+                            Icon(Icons.Filled.MoreVert, contentDescription = "More")
+                        }
+                        DropdownMenu(
+                            expanded = personMenuId == person.id,
+                            onDismissRequest = { onPersonMenuId(null) },
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Rename") },
+                                onClick = {
+                                    onPersonMenuId(null)
+                                    onRename(person)
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Remove") },
+                                onClick = {
+                                    onPersonMenuId(null)
+                                    onRemove(person)
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun PersonDialog(
     title: String,
     initialFirst: String = "",
     initialLast: String = "",
-    initialGroup: String = "",
     onDismiss: () -> Unit,
-    onSave: (String, String, String) -> Unit,
+    onSave: (String, String) -> Unit,
 ) {
     var first by remember { mutableStateOf(initialFirst) }
     var last by remember { mutableStateOf(initialLast) }
-    var group by remember { mutableStateOf(initialGroup) }
-    var showGroup by remember { mutableStateOf(initialGroup.isNotBlank()) }
     var error by remember { mutableStateOf<String?>(null) }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -528,25 +610,6 @@ private fun PersonDialog(
                 OutlinedTextField(first, { first = it }, label = { Text("First name") }, singleLine = true)
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(last, { last = it }, label = { Text("Last name (optional)") }, singleLine = true)
-                Spacer(Modifier.height(8.dp))
-                if (showGroup) {
-                    OutlinedTextField(
-                        group,
-                        { group = it },
-                        label = { Text("Group") },
-                        singleLine = true,
-                    )
-                    Text(
-                        "Use a group when people should stay together with different or unknown last names.",
-                        fontSize = 14.sp,
-                    )
-                    TextButton(onClick = {
-                        group = ""
-                        showGroup = false
-                    }) { Text("Use last name instead") }
-                } else {
-                    TextButton(onClick = { showGroup = true }) { Text("Keep with a group") }
-                }
                 if (error != null) Text(error ?: "", color = MaterialThemeError)
             }
         },
@@ -555,7 +618,7 @@ private fun PersonDialog(
                 if (first.isBlank()) {
                     error = "First name is required."
                 } else {
-                    onSave(first, last, if (showGroup) group else "")
+                    onSave(first, last)
                 }
             }) { Text("Save") }
         },

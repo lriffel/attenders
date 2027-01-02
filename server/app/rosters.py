@@ -12,26 +12,15 @@ CHURCH_FILES = {
 }
 
 
-def family_name_for(first_name: str, last_name: str | None) -> str:
-    last = (last_name or "").strip()
-    if last:
-        return last
-    return f"({first_name.strip()})"
-
-
 def normalize_person(row: dict) -> dict | None:
     first_name = (row.get("first_name") or "").strip()
     if not first_name:
         return None
     last_raw = row.get("last_name")
     last_name = (last_raw or "").strip() or None
-    family_name = (row.get("family_name") or "").strip() or family_name_for(
-        first_name, last_name
-    )
     return {
         "first_name": first_name,
         "last_name": last_name,
-        "family_name": family_name,
     }
 
 
@@ -53,13 +42,11 @@ def person_on_roster(conn, church_id: str, person: dict) -> bool:
         WHERE church_id = ?
           AND removed_at IS NULL
           AND first_name = ?
-          AND family_name = ?
           AND IFNULL(last_name, '') = IFNULL(?, '')
         """,
         (
             church_id,
             person["first_name"],
-            person["family_name"],
             person["last_name"],
         ),
     ).fetchone()
@@ -82,14 +69,13 @@ def load_church_roster(conn, church_id: str, roster_dir: Path | None = None) -> 
             continue
         conn.execute(
             """
-            INSERT INTO people (id, church_id, first_name, family_name, last_name, created_at)
-            VALUES (?, ?, ?, ?, ?, ?)
+            INSERT INTO people (id, church_id, first_name, last_name, created_at)
+            VALUES (?, ?, ?, ?, ?)
             """,
             (
                 str(uuid.uuid4()),
                 church_id,
                 person["first_name"],
-                person["family_name"],
                 person["last_name"],
                 created,
             ),

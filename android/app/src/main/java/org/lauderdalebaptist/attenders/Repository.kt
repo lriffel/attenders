@@ -99,7 +99,6 @@ class Repository(
         churchId: String,
         first: String,
         last: String,
-        group: String,
         serviceId: String,
         serviceDate: String,
     ) {
@@ -110,7 +109,6 @@ class Repository(
             .put("id", personId)
             .put("church_id", churchId)
             .put("first_name", firstName)
-            .put("family_name", Names.familyNameFor(firstName, lastName, group))
             .put("last_name", lastName)
         val markPayload = JSONObject()
             .put("church_id", churchId)
@@ -124,13 +122,12 @@ class Repository(
         syncNow()
     }
 
-    fun renamePerson(person: Person, first: String, last: String, group: String) {
+    fun renamePerson(person: Person, first: String, last: String) {
         val firstName = first.trim()
         val lastName = last.trim()
         val payload = JSONObject()
             .put("id", person.id)
             .put("first_name", firstName)
-            .put("family_name", Names.familyNameFor(firstName, lastName, group))
             .put("last_name", lastName)
         enqueue("rename_person", payload)
     }

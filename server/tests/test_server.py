@@ -14,7 +14,7 @@ from app.db import connect, init_db
 from app.guess import guess_church_and_service
 from app.mailer import build_message, format_person
 from app.passwords import hash_password, verify_password
-from app.rosters import family_name_for, load_rosters, load_seed
+from app.rosters import load_rosters, load_seed
 
 
 EASTERN = ZoneInfo("America/New_York")
@@ -60,42 +60,31 @@ class PasswordTests(unittest.TestCase):
 class MailFormatTests(unittest.TestCase):
     def test_last_name_only_when_present(self):
         self.assertEqual(
-            format_person({"family_name": "Ng", "first_name": "Ann", "last_name": ""}),
-            "Ng, Ann",
-        )
-        self.assertEqual(
-            format_person({"family_name": "Ng", "first_name": "Ann", "last_name": "Lee"}),
-            "Ng, Ann Lee",
-        )
-
-    def test_default_family_name_is_not_repeated(self):
-        self.assertEqual(
-            format_person(
-                {"family_name": "Lee", "first_name": "Ann", "last_name": "Lee"}
-            ),
-            "Ann Lee",
-        )
-        self.assertEqual(
-            format_person(
-                {"family_name": "(Ann)", "first_name": "Ann", "last_name": ""}
-            ),
+            format_person({"first_name": "Ann", "last_name": ""}),
             "Ann",
         )
+        self.assertEqual(
+            format_person({"first_name": "Ann", "last_name": "Lee"}),
+            "Ann Lee",
+        )
 
-    def test_message_omits_marker(self):
+    def test_message_omits_marker_and_sorts_by_last_name(self):
         message = build_message(
             "Fort Lauderdale Baptist Church",
             "Sunday Morning",
             "2026-12-20",
             [
-                {"family_name": "Young", "first_name": "Bea", "last_name": None},
-                {"family_name": "Adams", "first_name": "Al", "last_name": "P"},
+                {"first_name": "Bea", "last_name": None},
+                {"first_name": "Al", "last_name": "P"},
+                {"first_name": "Ann", "last_name": "Adams"},
             ],
         )
         body = message.get_content()
-        self.assertIn("Headcount: 2", body)
-        self.assertLess(body.index("Adams, Al P"), body.index("Young, Bea"))
+        self.assertIn("Headcount: 3", body)
+        self.assertLess(body.index("Ann Adams"), body.index("Al P"))
+        self.assertLess(body.index("Al P"), body.index("Bea"))
         self.assertNotIn("Alice", body)
+        self.assertNotIn("family", body.lower())
         self.assertEqual(message["From"], "streaming@lauderdalebaptist.org")
         self.assertIn("lriffel@gmail.com", message["To"])
         self.assertIn("pastor@lauderdalebaptist.org", message["To"])
@@ -184,7 +173,7 @@ class ServerTests(unittest.TestCase):
     def add_people(self, token, church_id, names):
         operations = []
         ids = []
-        for index, (first, family, last) in enumerate(names):
+        for index, (first, last) in enumerate(names):
             person_id = f"{church_id}-p{index}"
             ids.append(person_id)
             operations.append(
@@ -195,7 +184,6 @@ class ServerTests(unittest.TestCase):
                         "id": person_id,
                         "church_id": church_id,
                         "first_name": first,
-                        "family_name": family,
                         "last_name": last,
                     },
                 }
@@ -214,7 +202,7 @@ class ServerTests(unittest.TestCase):
         ids = self.add_people(
             alice,
             "flbc",
-            [("Ann", "Adams", ""), ("Bea", "Baker", "Cole"), ("Cal", "Clark", "")],
+            [("Ann", "Adams"), ("Bea", "Cole"), ("Cal", "Clark")],
         )
         first = self.client.post(
             "/api/sync",
@@ -377,7 +365,7 @@ class ServerTests(unittest.TestCase):
 
     def test_rename_and_remove_person(self):
         token = self.login("Andrew")
-        person_id = self.add_people(token, "mbbc", [("Pat", "Perez", "")])[0]
+        person_id = self.add_people(token, "mbbc", [("Pat", "")])[0]
         renamed = self.client.post(
             "/api/sync",
             headers=self.auth(token),
@@ -389,7 +377,6 @@ class ServerTests(unittest.TestCase):
                         "payload": {
                             "id": person_id,
                             "first_name": "Patricia",
-                            "family_name": "Perez",
                             "last_name": "Diaz",
                         },
                     }
@@ -399,6 +386,7 @@ class ServerTests(unittest.TestCase):
         person = renamed.get_json()["state"]["people"][0]
         self.assertEqual(person["first_name"], "Patricia")
         self.assertEqual(person["last_name"], "Diaz")
+        self.assertNotIn("family_name", person)
         removed = self.client.post(
             "/api/sync",
             headers=self.auth(token),
@@ -414,7 +402,7 @@ class ServerTests(unittest.TestCase):
         )
         self.assertEqual(removed.get_json()["state"]["people"], [])
 
-    def test_family_name_defaults_from_last_name_or_parentheses(self):
+    def test_last_name_is_optional(self):
         token = self.login("Alice")
         added = self.client.post(
             "/api/sync",
@@ -442,7 +430,7 @@ class ServerTests(unittest.TestCase):
                         },
                     },
                     {
-                        "id": "add-group",
+                        "id": "add-ignores-family-name",
                         "type": "add_person",
                         "payload": {
                             "id": "person-visitor",
@@ -452,27 +440,16 @@ class ServerTests(unittest.TestCase):
                             "last_name": "Ng",
                         },
                     },
-                    {
-                        "id": "add-existing-match",
-                        "type": "add_person",
-                        "payload": {
-                            "id": "person-anderson",
-                            "church_id": "flbc",
-                            "first_name": "Brie",
-                            "family_name": "Anderson",
-                            "last_name": "Anderson",
-                        },
-                    },
                 ]
             },
         )
         self.assertTrue(all(item["ok"] for item in added.get_json()["results"]))
         people = {row["id"]: row for row in added.get_json()["state"]["people"]}
-        self.assertEqual(people["person-lee"]["family_name"], "Lee")
-        self.assertEqual(people["person-bahava"]["family_name"], "(Bahava)")
-        self.assertEqual(people["person-visitor"]["family_name"], "Visitors")
-        self.assertEqual(people["person-anderson"]["family_name"], "Anderson")
-        self.assertEqual(people["person-anderson"]["last_name"], "Anderson")
+        self.assertEqual(people["person-lee"]["last_name"], "Lee")
+        self.assertIsNone(people["person-bahava"]["last_name"])
+        self.assertEqual(people["person-visitor"]["last_name"], "Ng")
+        for person in people.values():
+            self.assertNotIn("family_name", person)
 
         renamed = self.client.post(
             "/api/sync",
@@ -485,7 +462,7 @@ class ServerTests(unittest.TestCase):
                         "payload": {
                             "id": "person-lee",
                             "first_name": "Ann",
-                            "last_name": "Young",
+                            "last_name": "",
                         },
                     }
                 ]
@@ -496,8 +473,8 @@ class ServerTests(unittest.TestCase):
             for row in renamed.get_json()["state"]["people"]
             if row["id"] == "person-lee"
         )
-        self.assertEqual(person["last_name"], "Young")
-        self.assertEqual(person["family_name"], "Young")
+        self.assertIsNone(person["last_name"])
+        self.assertNotIn("family_name", person)
 
     def test_duplicate_operation_is_idempotent(self):
         token = self.login("Luke")
@@ -508,7 +485,6 @@ class ServerTests(unittest.TestCase):
                 "id": "person-1",
                 "church_id": "flbc",
                 "first_name": "Sam",
-                "family_name": "Stone",
                 "last_name": "",
             },
         }
@@ -527,7 +503,7 @@ class ServerTests(unittest.TestCase):
         ids = self.add_people(
             token,
             "flbc",
-            [("A", "One", ""), ("B", "Two", ""), ("C", "Three", "")],
+            [("A", "One"), ("B", "Two"), ("C", "Three")],
         )
         marks = [
             {
@@ -569,11 +545,6 @@ class ServerTests(unittest.TestCase):
 
 
 class RosterSeedTests(unittest.TestCase):
-    def test_family_name_uses_last_name_or_parentheses(self):
-        self.assertEqual(family_name_for("Mary", "Smith"), "Smith")
-        self.assertEqual(family_name_for("Mary", None), "(Mary)")
-        self.assertEqual(family_name_for("Mary", "  "), "(Mary)")
-
     def test_seed_files_keep_churches_separate(self):
         flbc = load_seed("flbc")
         mbbc = load_seed("mbbc")
@@ -583,9 +554,10 @@ class RosterSeedTests(unittest.TestCase):
         self.assertFalse(any(row["first_name"] == "Brie" for row in mbbc))
         bahava = next(row for row in flbc if row["first_name"] == "Bahava")
         self.assertIsNone(bahava["last_name"])
-        self.assertEqual(bahava["family_name"], "(Bahava)")
+        self.assertNotIn("family_name", bahava)
         sunshine = next(row for row in mbbc if row["first_name"] == "Sunshine")
-        self.assertEqual(sunshine["family_name"], "(Sunshine)")
+        self.assertIsNone(sunshine["last_name"])
+        self.assertNotIn("family_name", sunshine)
 
 
 class RosterLoadTests(unittest.TestCase):
@@ -618,6 +590,12 @@ class RosterLoadTests(unittest.TestCase):
         self.assertEqual(results["flbc"]["loaded"], 81)
         self.assertEqual(results["mbbc"]["loaded"], 44)
         self.assertEqual(self.counts(conn), {"flbc": 81, "mbbc": 44})
+        bahava = conn.execute(
+            "SELECT last_name FROM people WHERE first_name = 'Bahava'"
+        ).fetchone()
+        self.assertIsNone(bahava["last_name"])
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(people)")}
+        self.assertNotIn("family_name", columns)
         conn.close()
 
     def test_reload_skips_existing_and_keeps_attendance(self):
@@ -626,8 +604,8 @@ class RosterLoadTests(unittest.TestCase):
         helper = conn.execute("SELECT id FROM helpers WHERE name = 'Alice'").fetchone()
         conn.execute(
             """
-            INSERT INTO people (id, church_id, first_name, family_name, last_name, created_at)
-            VALUES ('existing-brie', 'flbc', 'Brie', 'Anderson', 'Anderson', '2026-12-01T00:00:00')
+            INSERT INTO people (id, church_id, first_name, last_name, created_at)
+            VALUES ('existing-brie', 'flbc', 'Brie', 'Anderson', '2026-12-01T00:00:00')
             """
         )
         conn.execute(
@@ -675,6 +653,87 @@ class RosterLoadTests(unittest.TestCase):
         self.assertEqual(cli_main(["load-rosters"]), 0)
         conn = connect(self.db_path)
         self.assertEqual(self.counts(conn), {"flbc": 81, "mbbc": 44})
+        conn.close()
+
+    def test_migration_drops_family_name_and_keeps_attendance(self):
+        conn = sqlite3.connect(self.db_path)
+        conn.row_factory = sqlite3.Row
+        conn.executescript(
+            """
+            CREATE TABLE helpers (
+              id TEXT PRIMARY KEY,
+              name TEXT NOT NULL UNIQUE,
+              password_hash TEXT NOT NULL,
+              created_at TEXT NOT NULL
+            );
+            CREATE TABLE churches (
+              id TEXT PRIMARY KEY,
+              code TEXT NOT NULL UNIQUE,
+              name TEXT NOT NULL
+            );
+            CREATE TABLE services (
+              id TEXT PRIMARY KEY,
+              church_id TEXT NOT NULL,
+              name TEXT NOT NULL,
+              weekday INTEGER NOT NULL,
+              start_time TEXT NOT NULL,
+              sort_order INTEGER NOT NULL
+            );
+            CREATE TABLE people (
+              id TEXT PRIMARY KEY,
+              church_id TEXT NOT NULL,
+              first_name TEXT NOT NULL,
+              family_name TEXT NOT NULL,
+              last_name TEXT,
+              created_at TEXT NOT NULL,
+              removed_at TEXT
+            );
+            CREATE TABLE attendance_sessions (
+              id TEXT PRIMARY KEY,
+              church_id TEXT NOT NULL,
+              service_id TEXT NOT NULL,
+              service_date TEXT NOT NULL,
+              closed_at TEXT,
+              closed_by_helper_id TEXT,
+              email_attempted_at TEXT
+            );
+            CREATE TABLE marks (
+              session_id TEXT NOT NULL,
+              person_id TEXT NOT NULL,
+              helper_id TEXT NOT NULL,
+              marked_at TEXT NOT NULL,
+              PRIMARY KEY (session_id, person_id)
+            );
+            INSERT INTO churches (id, code, name)
+            VALUES ('flbc', 'FLBC', 'Fort Lauderdale Baptist Church');
+            INSERT INTO helpers (id, name, password_hash, created_at)
+            VALUES ('helper-alice', 'Alice', 'hash', '2026-12-01T00:00:00');
+            INSERT INTO people (id, church_id, first_name, family_name, last_name, created_at)
+            VALUES
+              ('existing-brie', 'flbc', 'Brie', 'Anderson', 'Anderson', '2026-12-01T00:00:00'),
+              ('existing-bahava', 'flbc', 'Bahava', '(Bahava)', NULL, '2026-12-01T00:00:00');
+            INSERT INTO attendance_sessions (id, church_id, service_id, service_date)
+            VALUES ('session-1', 'flbc', 'flbc-sunday-morning', '2026-12-20');
+            INSERT INTO marks (session_id, person_id, helper_id, marked_at)
+            VALUES ('session-1', 'existing-bahava', 'helper-alice', '2026-12-20T11:00:00');
+            """
+        )
+        conn.commit()
+        conn.close()
+
+        conn = connect(self.db_path)
+        init_db(conn)
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(people)")}
+        self.assertNotIn("family_name", columns)
+        bahava = conn.execute(
+            "SELECT first_name, last_name FROM people WHERE id = 'existing-bahava'"
+        ).fetchone()
+        self.assertEqual(bahava["first_name"], "Bahava")
+        self.assertIsNone(bahava["last_name"])
+        mark = conn.execute(
+            "SELECT person_id FROM marks WHERE session_id = 'session-1'"
+        ).fetchone()
+        self.assertEqual(mark["person_id"], "existing-bahava")
         conn.close()
 
 

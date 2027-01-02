@@ -24,10 +24,9 @@ data class Person(
     val id: String,
     val churchId: String,
     val firstName: String,
-    val familyName: String,
     val lastName: String?,
 ) {
-    fun displayName(): String = Names.displayName(firstName, lastName, familyName)
+    fun displayName(): String = Names.displayName(firstName, lastName)
 }
 
 data class AttendanceSession(

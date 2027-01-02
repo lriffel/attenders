@@ -1,30 +1,64 @@
 package org.lauderdalebaptist.attenders
 
+data class LastNameGroup(
+    val heading: String,
+    val people: List<Person>,
+)
+
 object Names {
-    fun familyNameFor(firstName: String, lastName: String?, group: String? = null): String {
-        val grouped = group?.trim().orEmpty()
-        if (grouped.isNotEmpty()) return grouped
+    const val UNKNOWN_LAST_NAME = "Last Name Unknown"
+
+    fun displayName(firstName: String, lastName: String?): String {
         val last = lastName?.trim().orEmpty()
-        if (last.isNotEmpty()) return last
-        return "(${firstName.trim()})"
+        return if (last.isEmpty()) firstName.trim() else "${firstName.trim()} $last"
     }
 
-    fun defaultFamilyName(firstName: String, lastName: String?): String =
-        familyNameFor(firstName, lastName, null)
-
-    fun customGroup(firstName: String, lastName: String?, familyName: String): String {
-        val family = familyName.trim()
-        val default = defaultFamilyName(firstName, lastName)
-        return if (family.equals(default, ignoreCase = true)) "" else family
+    fun lastNameHeading(lastName: String?): String {
+        val last = lastName?.trim().orEmpty()
+        return if (last.isEmpty()) UNKNOWN_LAST_NAME else last
     }
 
-    fun customGroup(person: Person): String =
-        customGroup(person.firstName, person.lastName, person.familyName)
+    fun groupedByLastName(people: List<Person>): List<LastNameGroup> {
+        val named = linkedMapOf<String, MutableList<Person>>()
+        val unknown = mutableListOf<Person>()
+        people.forEach { person ->
+            val last = person.lastName?.trim().orEmpty()
+            if (last.isEmpty()) {
+                unknown.add(person)
+            } else {
+                named.getOrPut(last.lowercase()) { mutableListOf() }.add(person)
+            }
+        }
+        val groups = named.values.map { members ->
+            val sorted = members.sortedBy { it.firstName.lowercase() }
+            LastNameGroup(sorted.first().lastName!!.trim(), sorted)
+        }.sortedBy { it.heading.lowercase() }.toMutableList()
+        if (unknown.isNotEmpty()) {
+            groups.add(
+                LastNameGroup(
+                    UNKNOWN_LAST_NAME,
+                    unknown.sortedBy { it.firstName.lowercase() },
+                )
+            )
+        }
+        return groups
+    }
 
-    fun displayName(firstName: String, lastName: String?, familyName: String): String {
-        val last = lastName?.trim().orEmpty()
-        val name = if (last.isEmpty()) firstName.trim() else "${firstName.trim()} $last"
-        val group = customGroup(firstName, lastName, familyName)
-        return if (group.isEmpty()) name else "$group, $name"
+    fun splitIntoColumns(groups: List<LastNameGroup>): Pair<List<LastNameGroup>, List<LastNameGroup>> {
+        val left = mutableListOf<LastNameGroup>()
+        val right = mutableListOf<LastNameGroup>()
+        var leftRows = 0
+        var rightRows = 0
+        groups.forEach { group ->
+            val height = 1 + group.people.size
+            if (leftRows <= rightRows) {
+                left.add(group)
+                leftRows += height
+            } else {
+                right.add(group)
+                rightRows += height
+            }
+        }
+        return left to right
     }
 }

@@ -2,7 +2,6 @@ import smtplib
 from email.message import EmailMessage
 
 from . import config
-from .rosters import family_name_for
 
 
 def smtp_configured() -> bool:
@@ -10,16 +9,15 @@ def smtp_configured() -> bool:
 
 
 def format_person(person: dict) -> str:
-    family = (person.get("family_name") or "").strip()
     first = (person.get("first_name") or "").strip()
     last = (person.get("last_name") or "").strip()
-    name = f"{first} {last}".strip()
-    default_family = family_name_for(first, last)
-    if family.lower() == default_family.lower():
-        return name
-    if last:
-        return f"{family}, {first} {last}"
-    return f"{family}, {first}"
+    return f"{first} {last}".strip()
+
+
+def person_sort_key(person: dict) -> tuple:
+    last = (person.get("last_name") or "").strip()
+    first = (person.get("first_name") or "").strip()
+    return (0 if last else 1, last.lower(), first.lower())
 
 
 def build_message(
@@ -28,10 +26,7 @@ def build_message(
     service_date: str,
     attendees: list[dict],
 ) -> EmailMessage:
-    ordered = sorted(
-        attendees,
-        key=lambda p: (p["family_name"].lower(), p["first_name"].lower()),
-    )
+    ordered = sorted(attendees, key=person_sort_key)
     lines = [
         f"{church_name} — {service_name}",
         service_date,
