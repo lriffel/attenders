@@ -5,7 +5,7 @@ Short notes for the Windows computer and the Android tablet.
 ## Windows computer
 
 1. Install Docker Desktop for Windows 11 64-bit. Turn on **Start Docker Desktop when you sign in**.
-2. Copy this project folder onto the computer.
+2. Copy this project folder onto the computer. Keep it as a git clone so updates can be pulled. Git for Windows is needed for `update-attenders.bat`.
 3. Copy `.env.example` to `.env`.
 4. Set `BACKUP_HOST_PATH` to the backup folder. The planned folder is `..\Church\Other\Attenders`. Confirm the full OneDrive path on this computer, for example `C:\Users\Owner\OneDrive\Church\Other\Attenders`. Create the folder if it is missing.
 5. Leave `SMTP_HOST`, `SMTP_PORT`, and `SMTP_PASSWORD` empty until the mail settings are confirmed. Then fill them in. Recipients and the from-address are already set:
@@ -20,6 +20,14 @@ docker compose up -d --build
 
 The server listens on port 8080. `restart: unless-stopped` brings it back when Docker starts, including after the computer boots and you sign in.
 
+To review a change after it is merged to `main`, start Docker Desktop, then from the project folder run:
+
+```bat
+update-attenders.bat
+```
+
+That one script pulls the latest `main` (it does not merge an open pull request), stops the Docker attendance server if it is running, rebuilds and starts it, loads any missing FLBC and MBBC roster names without removing recorded attendance, and installs `dist\attenders.apk` when an Android emulator is running and `adb` is available. If no emulator is running, it says so and continues. At the end it prints server health, whether the APK was installed, and any step that failed.
+
 To change the admin override password later:
 
 ```bat
@@ -32,7 +40,7 @@ To load the FLBC and MBBC roster names into the running Docker database, from th
 docker compose exec attenders python -m app.cli load-rosters
 ```
 
-This works on a new database and on a database that already has attendance. It does not remove recorded attendance. A person already on that church's roster with the same first name, last name, and family name is skipped. Run the command again after `docker compose up -d --build` if the server image was rebuilt.
+This works on a new database and on a database that already has attendance. It does not remove recorded attendance. A person already on that church's roster with the same first name, last name, and family name is skipped. `update-attenders.bat` runs this load after it rebuilds the server. You can also run the command again after `docker compose up -d --build` if the server image was rebuilt.
 
 Helpers are added or removed only in the database:
 
