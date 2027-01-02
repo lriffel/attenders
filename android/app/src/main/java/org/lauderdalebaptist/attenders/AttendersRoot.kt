@@ -324,7 +324,7 @@ private fun AttendanceScreen(
                     } else {
                         closing = true
                     }
-                }) { Text("Close service") }
+                }) { Text("Send Service Report") }
             }
             Spacer(Modifier.height(12.dp))
             LazyColumn(modifier = Modifier.weight(1f)) {
