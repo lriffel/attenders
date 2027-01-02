@@ -9,7 +9,6 @@ from .db import connect, get_setting, init_db
 from .guess import guess_church_and_service
 from .mailer import send_attendance_email
 from .passwords import hash_password, verify_password
-from .rosters import family_name_for
 from .timeutil import now_iso
 
 
@@ -208,10 +207,10 @@ def load_bootstrap(conn) -> dict:
         dict(row)
         for row in conn.execute(
             """
-            SELECT id, church_id, first_name, family_name, last_name
+            SELECT id, church_id, first_name, last_name
             FROM people
             WHERE removed_at IS NULL
-            ORDER BY family_name COLLATE NOCASE, first_name COLLATE NOCASE
+            ORDER BY last_name COLLATE NOCASE, first_name COLLATE NOCASE
             """
         )
     ]
@@ -293,19 +292,11 @@ def require_text(payload: dict, key: str) -> str:
     return value
 
 
-def resolved_family_name(payload: dict, first_name: str, last_name: str | None) -> str:
-    family_name = (payload.get("family_name") or "").strip()
-    if family_name:
-        return family_name
-    return family_name_for(first_name, last_name)
-
-
 def apply_add_person(conn, payload: dict) -> None:
     person_id = require_text(payload, "id")
     church_id = require_text(payload, "church_id")
     first_name = require_text(payload, "first_name")
     last_name = (payload.get("last_name") or "").strip() or None
-    family_name = resolved_family_name(payload, first_name, last_name)
     church = conn.execute("SELECT id FROM churches WHERE id = ?", (church_id,)).fetchone()
     if church is None:
         raise ValueError("Unknown church")
@@ -314,10 +305,10 @@ def apply_add_person(conn, payload: dict) -> None:
         return
     conn.execute(
         """
-        INSERT INTO people (id, church_id, first_name, family_name, last_name, created_at)
-        VALUES (?, ?, ?, ?, ?, ?)
+        INSERT INTO people (id, church_id, first_name, last_name, created_at)
+        VALUES (?, ?, ?, ?, ?)
         """,
-        (person_id, church_id, first_name, family_name, last_name, now_iso()),
+        (person_id, church_id, first_name, last_name, now_iso()),
     )
 
 
@@ -325,7 +316,6 @@ def apply_rename_person(conn, payload: dict) -> None:
     person_id = require_text(payload, "id")
     first_name = require_text(payload, "first_name")
     last_name = (payload.get("last_name") or "").strip() or None
-    family_name = resolved_family_name(payload, first_name, last_name)
     person = conn.execute(
         "SELECT id FROM people WHERE id = ? AND removed_at IS NULL",
         (person_id,),
@@ -335,10 +325,10 @@ def apply_rename_person(conn, payload: dict) -> None:
     conn.execute(
         """
         UPDATE people
-        SET first_name = ?, family_name = ?, last_name = ?
+        SET first_name = ?, last_name = ?
         WHERE id = ?
         """,
-        (first_name, family_name, last_name, person_id),
+        (first_name, last_name, person_id),
     )
 
 
@@ -440,7 +430,7 @@ def apply_close(conn, helper: dict, payload: dict, db_path=None, backup_dir=None
         dict(row)
         for row in conn.execute(
             """
-            SELECT people.first_name, people.family_name, people.last_name
+            SELECT people.first_name, people.last_name
             FROM marks
             JOIN people ON people.id = marks.person_id
             WHERE marks.session_id = ? AND people.removed_at IS NULL

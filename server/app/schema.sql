@@ -30,7 +30,6 @@ CREATE TABLE IF NOT EXISTS people (
   id TEXT PRIMARY KEY,
   church_id TEXT NOT NULL,
   first_name TEXT NOT NULL,
-  family_name TEXT NOT NULL,
   last_name TEXT,
   created_at TEXT NOT NULL,
   removed_at TEXT,
@@ -80,5 +79,5 @@ CREATE TABLE IF NOT EXISTS monthly_backups (
   path TEXT NOT NULL
 );
 
-CREATE INDEX IF NOT EXISTS idx_people_church ON people(church_id, family_name, first_name);
+CREATE INDEX IF NOT EXISTS idx_people_church ON people(church_id, last_name, first_name);
 CREATE INDEX IF NOT EXISTS idx_marks_session ON marks(session_id);

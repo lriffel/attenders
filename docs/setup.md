@@ -40,7 +40,7 @@ To load the FLBC and MBBC roster names into the running Docker database, from th
 docker compose exec attenders python -m app.cli load-rosters
 ```
 
-This works on a new database and on a database that already has attendance. It does not remove recorded attendance. A person already on that church's roster with the same first name, last name, and family name is skipped. `update-attenders.bat` runs this load after it rebuilds the server. You can also run the command again after `docker compose up -d --build` if the server image was rebuilt.
+This works on a new database and on a database that already has attendance. It does not remove recorded attendance. A person already on that church's roster with the same first name and last name is skipped. `update-attenders.bat` runs this load after it rebuilds the server. You can also run the command again after `docker compose up -d --build` if the server image was rebuilt.
 
 Helpers are added or removed only in the database:
 

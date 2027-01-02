@@ -47,8 +47,44 @@ def connect(db_path: Path | None = None) -> sqlite3.Connection:
     return conn
 
 
+def people_columns(conn: sqlite3.Connection) -> set[str]:
+    return {row[1] for row in conn.execute("PRAGMA table_info(people)")}
+
+
+def migrate_drop_family_name(conn: sqlite3.Connection) -> None:
+    columns = people_columns(conn)
+    if not columns or "family_name" not in columns:
+        return
+    conn.execute("PRAGMA foreign_keys = OFF")
+    conn.executescript(
+        """
+        CREATE TABLE people_without_family (
+          id TEXT PRIMARY KEY,
+          church_id TEXT NOT NULL,
+          first_name TEXT NOT NULL,
+          last_name TEXT,
+          created_at TEXT NOT NULL,
+          removed_at TEXT,
+          FOREIGN KEY (church_id) REFERENCES churches(id)
+        );
+        INSERT INTO people_without_family (
+          id, church_id, first_name, last_name, created_at, removed_at
+        )
+        SELECT id, church_id, first_name, last_name, created_at, removed_at
+        FROM people;
+        DROP TABLE people;
+        ALTER TABLE people_without_family RENAME TO people;
+        DROP INDEX IF EXISTS idx_people_church;
+        CREATE INDEX IF NOT EXISTS idx_people_church
+          ON people(church_id, last_name, first_name);
+        """
+    )
+    conn.execute("PRAGMA foreign_keys = ON")
+
+
 def init_db(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
+    migrate_drop_family_name(conn)
     seed_if_needed(conn)
     conn.commit()
 
