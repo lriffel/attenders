@@ -51,4 +51,35 @@ object Guessing {
         }
         return Guess("flbc", "flbc-sunday-morning", current.toLocalDate().toString())
     }
+
+    fun guessForChurch(churchId: String, whenTime: ZonedDateTime = nowEastern()): Guess {
+        val guessed = guess(whenTime)
+        if (guessed.churchId == churchId) return guessed
+        return Guess(churchId, serviceForChurch(churchId, whenTime), guessed.serviceDate)
+    }
+
+    private fun serviceForChurch(churchId: String, whenTime: ZonedDateTime): String {
+        val current = whenTime.withZoneSameInstant(EASTERN)
+        val time = current.toLocalTime()
+        return when (churchId) {
+            "mbbc" -> when (current.dayOfWeek.value) {
+                7 -> when {
+                    !time.isBefore(LocalTime.of(16, 22)) -> "mbbc-sunday-evening"
+                    !time.isBefore(LocalTime.of(15, 7)) -> "mbbc-sunday-school"
+                    else -> "mbbc-sunday-afternoon"
+                }
+                4 -> "mbbc-thursday-evening"
+                else -> "mbbc-sunday-afternoon"
+            }
+            else -> when (current.dayOfWeek.value) {
+                7 -> when {
+                    !time.isBefore(LocalTime.of(17, 30)) -> "flbc-sunday-evening"
+                    !time.isBefore(LocalTime.of(10, 30)) -> "flbc-sunday-morning"
+                    else -> "flbc-sunday-school"
+                }
+                3 -> "flbc-wednesday-evening"
+                else -> "flbc-sunday-school"
+            }
+        }
+    }
 }
